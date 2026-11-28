@@ -84,5 +84,10 @@ def search_curriculum(query: str) -> str:
                            "reason": f"Vector store error: {type(exc).__name__}"})
 
 
+def warm_up() -> None:
+    """Build the embedding client and run one query so later retrievals stay fast."""
+    get_vectorstore().similarity_search("warm up", k=1)
+    
+
 if __name__ == "__main__":
     print(f"Ingested {ingest()} chunks into {CHROMA_DIR}")
