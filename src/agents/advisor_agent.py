@@ -119,7 +119,7 @@ def grade_context_node(state: OrchestratorState) -> dict:
     if not passages:
         return {"context_sufficient": False}
     question = _transcript(state)
-    context = "\n---\n".join(p[:600] for p in passages)
+    context = "\n---\n".join(passages)
     try:
         check = invoke_with_timeout(
     get_llm().with_structured_output(ContextCheck),
