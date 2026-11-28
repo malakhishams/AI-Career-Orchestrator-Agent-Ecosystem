@@ -31,6 +31,7 @@ class OrchestratorState(TypedDict, total=False):
 
     # --- Assessor Agent: execution + evaluator-optimizer ---
     submitted_code: str
+    task: str
     execution_result: dict       # {"stdout": ..., "error": ...}
     grade: dict                  # {"score", "feedback_points", "pass_status"}
     judge_verdict: dict          # {"approved": bool, "critique": str}

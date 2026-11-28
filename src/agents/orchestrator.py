@@ -20,11 +20,12 @@ from src.agents.advisor_agent import (answer_node, as_text, finalize_placement_n
                                       retrieve_node, route_after_grade,
                                       route_after_plan, route_after_recommend)
 
-from src.agents.assessor_agent import grade_submission
+from src.agents.assessor_agent import (CODE_BLOCK, finish_assessment_node, grade_node,
+                                       judge_node, prepare_node, route_after_grading,
+                                       route_after_judge, route_after_prepare)
 from src.llm import get_llm
 from src.state import OrchestratorState
 
-CODE_BLOCK = re.compile(r"```(?:python)?\s*\n(.*?)```", re.DOTALL)
 
 PLACEMENT = re.compile(r"placement|place me|recommend.*(job|role|employer|compan)|which compan", re.I)
 
@@ -60,20 +61,6 @@ def router_node(state: OrchestratorState) -> dict:
         return {"intent": "advisor"}
 
 
-def assessor_node(state: OrchestratorState) -> dict:
-    """Assessor worker: runs the submitted code and grades it into JSON."""
-    text = as_text(state["messages"][-1].content)
-    match = CODE_BLOCK.search(text)
-    if not match:
-        reply = "Please paste your Python code inside a ```python code block so I can run and grade it."
-        return {"messages": [AIMessage(content=reply)], "final_answer": reply}
-    code = match.group(1)
-    task = CODE_BLOCK.sub("", text).strip() or "Review this Python submission."
-    grade = grade_submission(task, code)
-    reply = json.dumps(grade, indent=2)
-    return {"grade": grade, "submitted_code": code,
-            "messages": [AIMessage(content=reply)], "final_answer": reply}
-
 
 def build_graph(checkpointer=None):
     """Assemble and compile the orchestrator graph (MemorySaver by default)."""
@@ -84,14 +71,17 @@ def build_graph(checkpointer=None):
     g.add_node("grade_context", grade_context_node)
     g.add_node("answer", answer_node)
     g.add_node("not_found", not_found_node)
-    g.add_node("assessor", assessor_node)
+    g.add_node("prepare", prepare_node)
+    g.add_node("grade", grade_node)
+    g.add_node("judge", judge_node)
+    g.add_node("finish_assessment", finish_assessment_node)
     g.add_node("recommend", recommend_node)
     g.add_node("human_approval", human_approval_node)
     g.add_node("finalize_placement", finalize_placement_node)
 
     g.add_edge(START, "router")
     g.add_conditional_edges("router", lambda s: s["intent"],
-                            {"advisor": "plan", "assessor": "assessor",
+                            {"advisor": "plan", "assessor": "prepare",
                              "placement": "recommend"})
     g.add_conditional_edges("plan", route_after_plan,
                             {"retrieve": "retrieve", "answer": "answer"})
@@ -99,6 +89,13 @@ def build_graph(checkpointer=None):
     g.add_conditional_edges("grade_context", route_after_grade,
                             {"answer": "answer", "retrieve": "retrieve",
                              "not_found": "not_found"})
+    g.add_conditional_edges("prepare", route_after_prepare,
+                            {"end": END, "grade": "grade", "finish": "finish_assessment"})
+    g.add_conditional_edges("grade", route_after_grading,
+                            {"judge": "judge", "finish": "finish_assessment"})
+    g.add_conditional_edges("judge", route_after_judge,
+                            {"grade": "grade", "finish": "finish_assessment"})
+    g.add_edge("finish_assessment", END)
     g.add_conditional_edges("recommend", route_after_recommend,
                             {"end": END, "human_approval": "human_approval",
                              "finalize_placement": "finalize_placement"})
@@ -106,5 +103,4 @@ def build_graph(checkpointer=None):
     g.add_edge("finalize_placement", END)
     g.add_edge("answer", END)
     g.add_edge("not_found", END)
-    g.add_edge("assessor", END)
     return g.compile(checkpointer=checkpointer or MemorySaver())
