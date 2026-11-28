@@ -21,7 +21,7 @@ class OrchestratorState(TypedDict, total=False):
     # --- conversation (persisted per student via MemorySaver thread_id) ---
     messages: Annotated[list[AnyMessage], add_messages]
     learner_id: Optional[str]
-    intent: Optional[Literal["advisor", "assessor"]]
+    intent: Optional[Literal["advisor", "assessor", "placement"]]
 
     # --- Advisor Agent: agentic RAG ---
     search_query: str
@@ -39,5 +39,5 @@ class OrchestratorState(TypedDict, total=False):
     # --- HITL ---
     placement_recommendation: Optional[dict]   # {"employer": ..., "reason": ...}
     human_decision: Optional[str]              # "approved" | "rejected"
-
+    human_note: Optional[str]
     final_answer: str
