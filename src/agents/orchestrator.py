@@ -26,6 +26,8 @@ from src.agents.assessor_agent import (CODE_BLOCK, finish_assessment_node, grade
 from src.llm import get_llm
 from src.state import OrchestratorState
 
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+
 
 PLACEMENT = re.compile(r"placement|place me|recommend.*(job|role|employer|compan)|which compan", re.I)
 
@@ -104,3 +106,44 @@ def build_graph(checkpointer=None):
     g.add_edge("answer", END)
     g.add_edge("not_found", END)
     return g.compile(checkpointer=checkpointer or MemorySaver())
+
+def format_message(m) -> str:
+    """One-line view of a protocol message: its type, tool-call ids and content."""
+    text = as_text(m.content).replace("\n", " ")[:200]
+    if isinstance(m, HumanMessage):
+        return f"HumanMessage | {text}"
+    if isinstance(m, ToolMessage):
+        return f"ToolMessage(tool={m.name}, call_id={m.tool_call_id}) | {text}"
+    if isinstance(m, AIMessage):
+        calls = ", ".join(f"{c['name']}({c['args']}) id={c['id']}" for c in m.tool_calls)
+        return "AIMessage | " + (f"tool_calls=[{calls}] " if calls else "") + text
+    return f"{type(m).__name__} | {text}"
+
+
+def run_verbose(graph, inputs, config, verbose: bool = True):
+    """Run the graph node by node, printing every node and protocol message as it happens.
+
+    Curriculum mapping: Sprint 2 Agentic Protocol. Shows which worker the orchestrator
+    routed to and each Human/AI/Tool message produced. Handles HITL pauses and resumes
+    (pass a Command(resume=...) as `inputs`). Returns the final state snapshot:
+    snapshot.values holds the state and snapshot.next is non-empty if paused.
+    """
+    if verbose and isinstance(inputs, dict):
+        for role, text in inputs.get("messages", []):
+            print(f"  HumanMessage | {text[:200]}")
+    for update in graph.stream(inputs, config, stream_mode="updates"):
+        for node, delta in update.items():
+            if node == "__interrupt__":
+                if verbose:
+                    print(f"[PAUSED] waiting for human: {delta[0].value.get('message')}")
+                continue
+            delta = delta or {}
+            if verbose:
+                keys = [k for k in delta if k != "messages"]
+                print(f"[node: {node}] updated={keys}")
+                if "intent" in delta:
+                    print(f"  routed to: {delta['intent']}")
+                msgs = delta.get("messages", [])
+                for m in (msgs if isinstance(msgs, list) else [msgs]):
+                    print(f"  {format_message(m)}")
+    return graph.get_state(config)
